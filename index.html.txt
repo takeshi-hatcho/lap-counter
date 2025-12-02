@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <title>周回カウンター（5kmマラソン）</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      margin: 0;
+      padding: 0;
+      background: #f5f5f5;
+    }
+
+    header {
+      background: #1976d2;
+      color: #fff;
+      padding: 0.7rem 1rem;
+      text-align: center;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.2rem;
+    }
+
+    header p {
+      margin: 0.3rem 0 0;
+      font-size: 0.9rem;
+    }
+
+    main {
+      padding: 0.8rem;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      align-items: center;
+      margin-bottom: 0.8rem;
+    }
+
+    .controls label {
+      font-size: 0.9rem;
+    }
+
+    .controls input[type="number"] {
+      width: 5rem;
+      padding: 0.3rem;
+      font-size: 1rem;
+    }
+
+    .btn {
+      padding: 0.4rem 0.8rem;
+      font-size: 0.9rem;
+      border-radius: 0.5rem;
+      border: none;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .btn-primary {
+      background: #1976d2;
+      color: white;
+    }
+
+    .btn-secondary {
+      background: #eeeeee;
+      color: #333;
+    }
+
+    .btn-danger {
+      background: #e53935;
+      color: white;
+    }
+
+    .btn:active {
+      opacity: 0.8;
+    }
+
+    .table-wrapper {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      border-radius: 0.5rem;
+      overflow: hidden;
+    }
+
+    thead {
+      background: #e0e0e0;
+    }
+
+    th, td {
+      padding: 0.4rem;
+      text-align: center;
+      border-bottom: 1px solid #ddd;
+      font-size: 0.9rem;
+      white-space: nowrap;
+    }
+
+    th {
+      font-weight: 600;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    input[type="text"], input[type="number"].small {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 0.3rem;
+      font-size: 0.9rem;
+    }
+
+    .lap-cell {
+      font-size: 1.1rem;
+      font-weight: bold;
+    }
+
+    .row-buttons {
+      display: flex;
+      justify-content: center;
+      gap: 0.3rem;
+    }
+
+    .row-buttons .btn {
+      min-width: 2.5rem;
+      padding: 0.3rem 0;
+      font-size: 1rem;
+    }
+
+    /* 周回数に応じた色分け */
+    tr.near-goal {
+      background: #fff9c4; /* ゴール目前（黄色） */
+    }
+
+    tr.finished {
+      background: #c8e6c9; /* ゴール達成（うすい緑） */
+    }
+
+    .note {
+      margin-top: 0.4rem;
+      font-size: 0.8rem;
+      color: #555;
+    }
+
+    @media (max-width: 600px) {
+      header h1 {
+        font-size: 1rem;
+      }
+      th, td {
+        font-size: 0.8rem;
+        padding: 0.3rem;
+      }
+      .row-buttons .btn {
+        min-width: 2.2rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>周回カウンター（5kmマラソン用）</h1>
+    <p>1周120m ／ 目標周回数：42周（変更可能）</p>
+  </header>
+
+  <main>
+    <section class="controls">
+      <label>
+        目標周回数：
+        <input id="goalLaps" type="number" min="1" value="42" />
+      </label>
+
+      <button class="btn btn-secondary" id="resetAllButton">
+        全員リセット
+      </button>
+
+      <button class="btn btn-primary" id="exportCsvButton">
+        CSVダウンロード
+      </button>
+
+      <button class="btn btn-secondary" id="clearDataButton">
+        保存データ消去
+      </button>
+    </section>
+
+    <div class="note">
+      ・児童は最大10名まで登録できます。<br />
+      ・行をタップして +1 ボタンを押すだけで周回数が増えます。<br />
+      ・周回数が目標−5 周で黄色、目標達成で緑色になります。<br />
+      ・データはこのiPad内のブラウザ（ローカルストレージ）だけに保存されます。
+    </div>
+
+    <section class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>No.</th>
+            <th>ゼッケン</th>
+            <th>氏名</th>
+            <th>周回数</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="runnerTableBody">
+          <!-- 10行をJSで生成 -->
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    const MAX_RUNNERS = 10;
+    const STORAGE_KEY = "lapCounterData_v1";
+
+    const state = {
+      goalLaps: 42,
+      runners: [] // {bib:'', name:'', laps:0}
+    };
+
+    function initState() {
+      // 既存保存データを読み込み
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed.runners) && typeof parsed.goalLaps === "number") {
+            state.goalLaps = parsed.goalLaps;
+            state.runners = parsed.runners.slice(0, MAX_RUNNERS);
+          }
+        } catch (e) {
+          console.warn("Failed to parse storage:", e);
+        }
+      }
+
+      // 足りない分を埋める
+      while (state.runners.length < MAX_RUNNERS) {
+        state.runners.push({ bib: "", name: "", laps: 0 });
+      }
+    }
+
+    function saveState() {
+      const data = {
+        goalLaps: state.goalLaps,
+        runners: state.runners
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById("runnerTableBody");
+      tbody.innerHTML = "";
+
+      state.runners.forEach((runner, index) => {
+        const tr = document.createElement("tr");
+
+        // 周回数による色分け
+        const goal = state.goalLaps || 0;
+        if (goal > 0) {
+          if (runner.laps >= goal) {
+            tr.classList.add("finished");
+          } else if (runner.laps >= goal - 5 && runner.laps > 0) {
+            tr.classList.add("near-goal");
+          }
+        }
+
+        // No.
+        const tdNo = document.createElement("td");
+        tdNo.textContent = index + 1;
+        tr.appendChild(tdNo);
+
+        // bib
+        const tdBib = document.createElement("td");
+        const bibInput = document.createElement("input");
+        bibInput.type = "text";
+        bibInput.value = runner.bib || "";
+        bibInput.placeholder = "例: 1";
+        bibInput.addEventListener("input", () => {
+          state.runners[index].bib = bibInput.value.trim();
+          saveState();
+        });
+        tdBib.appendChild(bibInput);
+        tr.appendChild(tdBib);
+
+        // name
+        const tdName = document.createElement("td");
+        const nameInput = document.createElement("input");
+        nameInput.type = "text";
+        nameInput.value = runner.name || "";
+        nameInput.placeholder = "児童名";
+        nameInput.addEventListener("input", () => {
+          state.runners[index].name = nameInput.value.trim();
+          saveState();
+        });
+        tdName.appendChild(nameInput);
+        tr.appendChild(tdName);
+
+        // laps
+        const tdLaps = document.createElement("td");
+        tdLaps.className = "lap-cell";
+        tdLaps.textContent = runner.laps;
+        tr.appendChild(tdLaps);
+
+        // buttons
+        const tdButtons = document.createElement("td");
+        const btnContainer = document.createElement("div");
+        btnContainer.className = "row-buttons";
+
+        const plusBtn = document.createElement("button");
+        plusBtn.className = "btn btn-primary";
+        plusBtn.textContent = "+";
+        plusBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          incrementLap(index);
+        });
+
+        const minusBtn = document.createElement("button");
+        minusBtn.className = "btn btn-secondary";
+        minusBtn.textContent = "−";
+        minusBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          decrementLap(index);
+        });
+
+        btnContainer.appendChild(plusBtn);
+        btnContainer.appendChild(minusBtn);
+        tdButtons.appendChild(btnContainer);
+        tr.appendChild(tdButtons);
+
+        // 行全体をタップしても+1できるように
+        tr.addEventListener("click", () => {
+          incrementLap(index);
+        });
+
+        tbody.appendChild(tr);
+      });
+    }
+
+    function incrementLap(index) {
+      state.runners[index].laps += 1;
+      saveState();
+      renderTable();
+    }
+
+    function decrementLap(index) {
+      if (state.runners[index].laps > 0) {
+        state.runners[index].laps -= 1;
+        saveState();
+        renderTable();
+      }
+    }
+
+    function initControls() {
+      const goalInput = document.getElementById("goalLaps");
+      const resetAllButton = document.getElementById("resetAllButton");
+      const exportCsvButton = document.getElementById("exportCsvButton");
+      const clearDataButton = document.getElementById("clearDataButton");
+
+      goalInput.value = state.goalLaps;
+      goalInput.addEventListener("input", () => {
+        const val = parseInt(goalInput.value, 10);
+        if (!isNaN(val) && val > 0) {
+          state.goalLaps = val;
+          saveState();
+          renderTable();
+        }
+      });
+
+      resetAllButton.addEventListener("click", () => {
+        if (!confirm("全員の周回数を0にリセットしますか？")) return;
+        state.runners.forEach(r => r.laps = 0);
+        saveState();
+        renderTable();
+      });
+
+      clearDataButton.addEventListener("click", () => {
+        if (!confirm("ゼッケン・氏名・周回数など、保存データをすべて消去しますか？")) return;
+        localStorage.removeItem(STORAGE_KEY);
+        state.goalLaps = 42;
+        state.runners = [];
+        initState();
+        document.getElementById("goalLaps").value = state.goalLaps;
+        renderTable();
+      });
+
+      exportCsvButton.addEventListener("click", () => {
+        exportCsv();
+      });
+    }
+
+    function exportCsv() {
+      let csv = "No.,ゼッケン,氏名,周回数\n";
+      state.runners.forEach((r, i) => {
+        // 空行ばかりのときでも出しておく（必要ならここでフィルタ）
+        const no = i + 1;
+        const bib = (r.bib || "").replace(/"/g, '""');
+        const name = (r.name || "").replace(/"/g, '""');
+        const laps = r.laps;
+        csv += `${no},"${bib}","${name}",${laps}\n`;
+      });
+
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "lap_results.csv";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // 初期化
+    initState();
+    window.addEventListener("DOMContentLoaded", () => {
+      initControls();
+      renderTable();
+    });
+  </script>
+</body>
+</html>
